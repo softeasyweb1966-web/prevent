@@ -14,7 +14,7 @@ from flask import jsonify, request, send_file, current_app
 from flask_login import current_user, login_required
 from markupsafe import escape
 from sqlalchemy import func, or_
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.utils import secure_filename
 from openpyxl import load_workbook
@@ -797,7 +797,7 @@ def control_facturacion_periodo():
             SiigoComprobante.tipo_documento == 'FV',
             SiigoComprobante.codigo_comprobante == '2',
             SiigoComprobante.fecha_elaboracion >= inicio_facturas,
-        ).options(joinedload(SiigoComprobante.movimientos)).all()
+        ).options(selectinload(SiigoComprobante.movimientos)).all()
         por_nit = {}
         por_nombre = {}
         for sabana in sabanas:
@@ -830,14 +830,13 @@ def control_facturacion_periodo():
                 filas.append({'estado': 'FACTURADO_SIN_SABANA', 'nit': nit, 'empresa': movimiento.nombre_tercero if movimiento else '', 'valor_sabana': 0, 'valor_factura': float(valor), 'diferencia': None, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': ''})
         todos_items = {id(item['sabana']): item for items in list(por_nit.values()) + list(por_nombre.values()) for item in items}
         for item in todos_items.values():
-            for item in items:
-                sabana = item['sabana']
-                if not item['facturas']:
-                    filas.append({'estado': 'SABANA_SIN_FACTURAR', 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': 0, 'diferencia': None, 'factura': '', 'fecha_factura': '', 'metodo': ''})
-                for factura, valor, metodo in item['facturas']:
-                    diferencia = float(sabana.valor_total or 0) - float(valor)
-                    estado = 'FACTURADO' if abs(diferencia) <= float(request.args.get('tolerancia') or 1) else 'DIFERENCIA_VALOR'
-                    filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
+            sabana = item['sabana']
+            if not item['facturas']:
+                filas.append({'estado': 'SABANA_SIN_FACTURAR', 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': 0, 'diferencia': None, 'factura': '', 'fecha_factura': '', 'metodo': ''})
+            for factura, valor, metodo in item['facturas']:
+                diferencia = float(sabana.valor_total or 0) - float(valor)
+                estado = 'FACTURADO' if abs(diferencia) <= float(request.args.get('tolerancia') or 1) else 'DIFERENCIA_VALOR'
+                filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
         respuesta = {'fecha_desde': desde.isoformat(), 'fecha_hasta': hasta.isoformat(), 'inicio_facturas': inicio_facturas.isoformat(), 'tolerancia': float(request.args.get('tolerancia') or 1), 'filas': filas, 'totales': {'sabanas': len(sabanas), 'facturas': len(facturas)}}
         if request.args.get('formato') == 'xlsx':
             encabezados = ['Estado', 'NIT', 'Empresa', 'Valor prefactura', 'Factura', 'Fecha factura', 'Valor factura', 'Diferencia', 'Método']
@@ -846,6 +845,9 @@ def control_facturacion_periodo():
         return jsonify(respuesta)
     except (ValueError, PermissionError) as exc:
         return jsonify({'error': str(exc)}), 400 if isinstance(exc, ValueError) else 403
+    except Exception:
+        current_app.logger.exception('Error generando control de facturacion por periodo')
+        return jsonify({'error': 'No fue posible generar el control de facturacion. Revise el registro de errores del servidor.'}), 500
 
 
 @contable_bp.route('/comparativo-clientes', methods=['GET'])
