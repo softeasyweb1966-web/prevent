@@ -793,11 +793,32 @@ def control_facturacion_periodo():
             PrefacturaComercial.fecha_hasta >= datetime.combine(desde, datetime.min.time()),
             PrefacturaComercial.origen == 'ATENCIONES',
         ).all()
+        # Una sola prefactura vigente por NIT: la última actualización es la válida.
+        sabanas_por_nit = {}
+        sabanas_sin_nit = {}
+        for sabana in sabanas:
+            nit_sabana = identificacion(sabana.cliente.nit) if sabana.cliente and sabana.cliente.nit else ''
+            clave_sabana = nit_sabana or _nombre_control_facturacion(sabana.nombre_empresa)
+            destino = sabanas_por_nit if nit_sabana else sabanas_sin_nit
+            anterior = destino.get(clave_sabana)
+            if anterior is None or ((sabana.updated_at or sabana.created_at or datetime.min), sabana.id) > ((anterior.updated_at or anterior.created_at or datetime.min), anterior.id):
+                destino[clave_sabana] = sabana
+        sabanas = list(sabanas_por_nit.values()) + list(sabanas_sin_nit.values())
         facturas = SiigoComprobante.query.filter(
             SiigoComprobante.tipo_documento == 'FV',
             SiigoComprobante.codigo_comprobante == '2',
             SiigoComprobante.fecha_elaboracion >= inicio_facturas,
         ).options(selectinload(SiigoComprobante.movimientos)).all()
+        notas_credito = SiigoComprobante.query.filter(
+            SiigoComprobante.tipo_documento == 'NC',
+            SiigoComprobante.fecha_elaboracion >= inicio_facturas,
+        ).options(selectinload(SiigoComprobante.movimientos)).all()
+        nc_por_factura = {}
+        for nota in notas_credito:
+            for movimiento_nc in nota.movimientos:
+                referencia_nc = _referencia_movimiento(nota, movimiento_nc)
+                if referencia_nc and movimiento_nc.codigo_contable == '13050501':
+                    nc_por_factura[referencia_nc] = nc_por_factura.get(referencia_nc, Decimal('0')) + (movimiento_nc.credito or 0) - (movimiento_nc.debito or 0)
         por_nit = {}
         por_nombre = {}
         for sabana in sabanas:
@@ -821,11 +842,15 @@ def control_facturacion_periodo():
             if not candidatos:
                 candidatos = por_nombre.get(nombre, []) if nombre else []
                 metodo = 'NOMBRE' if candidatos else ''
-            valor = sum((m.debito or 0) - (m.credito or 0) for m in movimientos)
+            valor = sum((m.debito or 0) - (m.credito or 0) for m in movimientos if m.codigo_contable == '13050501')
+            referencia_factura = f'FV-{factura.codigo_comprobante}-{factura.numero_comprobante}'
+            valor_nc = nc_por_factura.get(referencia_factura.upper(), Decimal('0'))
+            valor_neto = valor - valor_nc
             if candidatos:
-                for item in candidatos:
-                    item['facturas'].append((factura, valor, metodo))
-                    usadas.add(item['sabana'].id)
+                # Una factura nunca se replica contra varias prefacturas.
+                item = candidatos[0]
+                item['facturas'].append((factura, valor_neto, valor_nc, metodo))
+                usadas.add(item['sabana'].id)
             else:
                 filas.append({'estado': 'FACTURADO_SIN_SABANA', 'nit': nit, 'empresa': movimiento.nombre_tercero if movimiento else '', 'valor_sabana': 0, 'valor_factura': float(valor), 'diferencia': None, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': ''})
         todos_items = {id(item['sabana']): item for items in list(por_nit.values()) + list(por_nombre.values()) for item in items}
@@ -833,14 +858,17 @@ def control_facturacion_periodo():
             sabana = item['sabana']
             if not item['facturas']:
                 filas.append({'estado': 'SABANA_SIN_FACTURAR', 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': 0, 'diferencia': None, 'factura': '', 'fecha_factura': '', 'metodo': ''})
-            for factura, valor, metodo in item['facturas']:
+            for factura, valor, valor_nc, metodo in item['facturas']:
                 diferencia = float(sabana.valor_total or 0) - float(valor)
                 estado = 'FACTURADO' if abs(diferencia) <= float(request.args.get('tolerancia') or 1) else 'DIFERENCIA_VALOR'
-                filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
+                filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'notas_credito': float(valor_nc), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
         respuesta = {'fecha_desde': desde.isoformat(), 'fecha_hasta': hasta.isoformat(), 'inicio_facturas': inicio_facturas.isoformat(), 'tolerancia': float(request.args.get('tolerancia') or 1), 'filas': filas, 'totales': {'sabanas': len(sabanas), 'facturas': len(facturas)}}
         if request.args.get('formato') == 'xlsx':
+            orden = {'FACTURADO': 1, 'DIFERENCIA_VALOR': 2, 'SABANA_SIN_FACTURAR': 3, 'FACTURADO_SIN_SABANA': 4}
+            filas.sort(key=lambda f: (orden.get(f.get('estado'), 99), f.get('empresa') or '', f.get('factura') or ''))
             encabezados = ['Estado', 'NIT', 'Empresa', 'Valor prefactura', 'Factura', 'Fecha factura', 'Valor factura', 'Diferencia', 'Método']
-            filas_excel = [[f.get('estado'), f.get('nit'), f.get('empresa'), f.get('valor_sabana'), f.get('factura'), f.get('fecha_factura'), f.get('valor_factura'), f.get('diferencia'), f.get('metodo')] for f in filas]
+            encabezados = encabezados[:7] + ['Notas credito'] + encabezados[7:]
+            filas_excel = [[f.get('estado'), f.get('nit'), f.get('empresa'), f.get('valor_sabana'), f.get('factura'), f.get('fecha_factura'), f.get('valor_factura'), f.get('notas_credito', 0), f.get('diferencia'), f.get('metodo')] for f in filas]
             return _workbook_response('control_facturacion_periodo.xlsx', [('Control facturacion', encabezados, filas_excel)])
         return jsonify(respuesta)
     except (ValueError, PermissionError) as exc:
