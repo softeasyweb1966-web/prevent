@@ -38,6 +38,7 @@ from app.models import (
     ConfiguracionPrejuridico,
     TasaInteresMora,
     Vendedor,
+    PrefacturaComercial,
     db,
 )
 from app.routes import contable_bp
@@ -134,6 +135,10 @@ def _texto(value):
 def _normalizar(value):
     text = unicodedata.normalize('NFD', _texto(value).lower())
     return ''.join(char for char in text if unicodedata.category(char) != 'Mn')
+
+
+def _nombre_control_facturacion(value):
+    return re.sub(r'[^a-z0-9]', '', _normalizar(value))
 
 
 def _normalizar_encabezado(value):
@@ -770,6 +775,72 @@ def consultar_comprobantes():
         return jsonify({'comprobantes': comprobantes})
     except (ValueError, PermissionError) as exc:
         return jsonify({'error': str(exc)}), 400 if isinstance(exc, ValueError) else 403
+
+@contable_bp.route('/control-facturacion-periodo', methods=['GET'])
+@login_required
+def control_facturacion_periodo():
+    try:
+        _requiere_ventas()
+        desde = _fecha(request.args.get('fecha_desde'))
+        hasta = _fecha(request.args.get('fecha_hasta'))
+        if not desde or not hasta or desde > hasta:
+            return jsonify({'error': 'Debe indicar un periodo valido.'}), 400
+        inicio_facturas = hasta + timedelta(days=1)
+
+        sabanas = PrefacturaComercial.query.filter(
+            PrefacturaComercial.fecha_desde <= datetime.combine(hasta, datetime.max.time()),
+            PrefacturaComercial.fecha_hasta >= datetime.combine(desde, datetime.min.time()),
+            PrefacturaComercial.origen == 'ATENCIONES',
+        ).all()
+        facturas = SiigoComprobante.query.filter(
+            SiigoComprobante.tipo_documento == 'FV',
+            SiigoComprobante.codigo_comprobante == '2',
+            SiigoComprobante.fecha_elaboracion >= inicio_facturas,
+        ).all()
+        por_nit = {}
+        por_nombre = {}
+        for sabana in sabanas:
+            nit = identificacion(sabana.cliente.nit) if sabana.cliente and sabana.cliente.nit else ''
+            nombre = _nombre_control_facturacion(sabana.nombre_empresa)
+            item = {'sabana': sabana, 'nit': nit, 'nombre': nombre, 'facturas': []}
+            if nit:
+                por_nit.setdefault(nit, []).append(item)
+            if nombre:
+                por_nombre.setdefault(nombre, []).append(item)
+
+        filas = []
+        usadas = set()
+        for factura in facturas:
+            movimientos = factura.movimientos
+            movimiento = next((m for m in movimientos if m.identificacion), movimientos[0] if movimientos else None)
+            nit = identificacion(movimiento.identificacion) if movimiento and movimiento.identificacion else ''
+            nombre = _nombre_control_facturacion(movimiento.nombre_tercero if movimiento else '')
+            candidatos = por_nit.get(nit, []) if nit else []
+            metodo = 'NIT' if candidatos else ''
+            if not candidatos:
+                candidatos = por_nombre.get(nombre, []) if nombre else []
+                metodo = 'NOMBRE' if candidatos else ''
+            valor = sum((m.debito or 0) - (m.credito or 0) for m in movimientos)
+            if candidatos:
+                for item in candidatos:
+                    item['facturas'].append((factura, valor, metodo))
+                    usadas.add(item['sabana'].id)
+            else:
+                filas.append({'estado': 'FACTURADO_SIN_SABANA', 'nit': nit, 'empresa': movimiento.nombre_tercero if movimiento else '', 'valor_sabana': 0, 'valor_factura': float(valor), 'diferencia': None, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': ''})
+        todos_items = {id(item['sabana']): item for items in list(por_nit.values()) + list(por_nombre.values()) for item in items}
+        for item in todos_items.values():
+            for item in items:
+                sabana = item['sabana']
+                if not item['facturas']:
+                    filas.append({'estado': 'SABANA_SIN_FACTURAR', 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': 0, 'diferencia': None, 'factura': '', 'fecha_factura': '', 'metodo': ''})
+                for factura, valor, metodo in item['facturas']:
+                    diferencia = float(sabana.valor_total or 0) - float(valor)
+                    estado = 'FACTURADO' if abs(diferencia) <= float(request.args.get('tolerancia') or 1) else 'DIFERENCIA_VALOR'
+                    filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
+        return jsonify({'fecha_desde': desde.isoformat(), 'fecha_hasta': hasta.isoformat(), 'inicio_facturas': inicio_facturas.isoformat(), 'tolerancia': float(request.args.get('tolerancia') or 1), 'filas': filas, 'totales': {'sabanas': len(sabanas), 'facturas': len(facturas)}})
+    except (ValueError, PermissionError) as exc:
+        return jsonify({'error': str(exc)}), 400 if isinstance(exc, ValueError) else 403
+
 
 @contable_bp.route('/comparativo-clientes', methods=['GET'])
 @login_required

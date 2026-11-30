@@ -2283,7 +2283,7 @@ function configurarNavegacionVentasSiigo() {
     reportNavigation.id = 'siigoInformesNavegacion';
     reportNavigation.className = 'button-group module-actions';
     reportNavigation.style.cssText = 'margin-bottom:16px; display:none;';
-    reportNavigation.innerHTML = `<button type="button" class="btn btn-secondary" data-siigo-report="comparativo">Comparativo</button><button type="button" class="btn btn-secondary" data-siigo-report="consulta">Consulta por cliente</button><button type="button" class="btn btn-secondary" data-siigo-report="analisis">Analisis de ventas</button><button type="button" class="btn btn-secondary" data-siigo-report="pagos">Analisis de pagos</button><button type="button" class="btn btn-secondary" data-siigo-report="cartera">Cartera y recaudo</button>`;
+    reportNavigation.innerHTML = `<button type="button" class="btn btn-secondary" data-siigo-report="control-facturacion">Control Facturacion por periodo</button><button type="button" class="btn btn-secondary" data-siigo-report="comparativo">Comparativo</button><button type="button" class="btn btn-secondary" data-siigo-report="consulta">Consulta por cliente</button><button type="button" class="btn btn-secondary" data-siigo-report="analisis">Analisis de ventas</button><button type="button" class="btn btn-secondary" data-siigo-report="pagos">Analisis de pagos</button><button type="button" class="btn btn-secondary" data-siigo-report="cartera">Cartera y recaudo</button>`;
     consulta.insertAdjacentElement('beforebegin', reportNavigation);
     reportNavigation.insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-secondary" data-siigo-report="vencidas">Facturas vencidas</button>');
 
@@ -2309,6 +2309,7 @@ function mostrarSeccionVentasSiigo(section) {
     panels.pagos.style.display = 'none';
     panels.cartera.style.display = 'none';
     panels.vencidas.style.display = 'none';
+    if (panels.control) panels.control.style.display = 'none';
     panels.navigation.querySelectorAll('button').forEach(button => {
         button.className = button.dataset.siigoSection === section ? 'btn btn-primary' : 'btn btn-secondary';
     });
@@ -2341,6 +2342,13 @@ function mostrarInformeSiigo(informe) {
     panels.pagos.style.display = informe === 'pagos' ? '' : 'none';
     panels.cartera.style.display = informe === 'cartera' ? '' : 'none';
     panels.vencidas.style.display = informe === 'vencidas' ? '' : 'none';
+    if (informe === 'control-facturacion' && !panels.control) {
+        const panel = document.createElement('section'); panel.className = 'recent-section'; panel.style.marginTop = '16px';
+        panel.innerHTML = `<h3>Control Facturacion por periodo</h3><form><div class="form-row"><div class="form-group"><label>Desde</label><input name="desde" type="date" required></div><div class="form-group"><label>Hasta</label><input name="hasta" type="date" required></div><div class="form-group"><label>Tolerancia</label><input name="tolerancia" type="number" value="1" min="0" step="0.01"></div><div class="form-group" style="align-self:end"><button class="btn btn-primary">Generar informe</button></div></div></form><div class="table-container" style="margin-top:16px"></div>`;
+        panels.consulta.insertAdjacentElement('afterend', panel); panels.control = panel;
+        panel.querySelector('form').addEventListener('submit', async e => { e.preventDefault(); const f=e.currentTarget, out=panel.querySelector('.table-container'); out.textContent='Generando...'; const p=new URLSearchParams({fecha_desde:f.desde.value,fecha_hasta:f.hasta.value,tolerancia:f.tolerancia.value}); const r=await fetch('/api/contable/control-facturacion-periodo?'+p,{credentials:'include'}); const d=await r.json(); if(!r.ok){out.textContent=d.error||'Error';return;} out.innerHTML=d.filas.length ? `<table class="data-table"><thead><tr><th>Estado</th><th>NIT</th><th>Empresa</th><th>Sabana</th><th>Factura</th><th>Valor factura</th><th>Diferencia</th><th>Metodo</th></tr></thead><tbody>${d.filas.map(x=>`<tr><td>${x.estado}</td><td>${x.nit||''}</td><td>${x.empresa||''}</td><td>${x.valor_sabana||0}</td><td>${x.factura||''}</td><td>${x.valor_factura||0}</td><td>${x.diferencia??''}</td><td>${x.metodo||''}</td></tr>`).join('')}</tbody></table>`:'No se encontraron registros.'; });
+    }
+    if (panels.control) panels.control.style.display = informe === 'control-facturacion' ? '' : 'none';
     panels.navigation.querySelectorAll('button').forEach(button => {
         button.className = button.dataset.siigoSection === 'informes' ? 'btn btn-primary' : 'btn btn-secondary';
     });
