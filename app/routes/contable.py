@@ -2801,7 +2801,7 @@ def cartera_dinamica():
                 nit: next(iter(nombres)) if len(nombres) == 1 else 'Asignación por revisar'
                 for nit, nombres in vendedores_por_nit.items()
             }
-            estado_facturas = 'todos' if request.args.get('informe') == 'cartera_detallada' else (request.args.get('estado_facturas') or ('por_vencer' if request.args.get('solo_por_vencer') == '1' else 'todos'))
+            estado_facturas = 'vencidos' if request.args.get('informe') == 'cartera_detallada' else (request.args.get('estado_facturas') or ('por_vencer' if request.args.get('solo_por_vencer') == '1' else 'todos'))
             clientes = _clientes_facturas_vencidas(cartera_por_cliente.values(), vendedores, estado_facturas)
             if request.args.get('informe') == 'cartera_detallada':
                 if request.args.get('formato') == 'xlsx':
