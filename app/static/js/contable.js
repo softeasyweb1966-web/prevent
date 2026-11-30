@@ -2285,7 +2285,7 @@ function configurarNavegacionVentasSiigo() {
     reportNavigation.style.cssText = 'margin-bottom:16px; display:none;';
     reportNavigation.innerHTML = `<button type="button" class="btn btn-secondary" data-siigo-report="control-facturacion">Control Facturacion por periodo</button><button type="button" class="btn btn-secondary" data-siigo-report="comparativo">Comparativo</button><button type="button" class="btn btn-secondary" data-siigo-report="consulta">Consulta por cliente</button><button type="button" class="btn btn-secondary" data-siigo-report="analisis">Analisis de ventas</button><button type="button" class="btn btn-secondary" data-siigo-report="pagos">Analisis de pagos</button><button type="button" class="btn btn-secondary" data-siigo-report="cartera">Cartera y recaudo</button>`;
     consulta.insertAdjacentElement('beforebegin', reportNavigation);
-    reportNavigation.insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-secondary" data-siigo-report="vencidas">Facturas vencidas</button>');
+    reportNavigation.insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-secondary" data-siigo-report="vencidas">Facturas vencidas</button><button type="button" class="btn btn-secondary" data-siigo-report="cartera-detallada">Cartera detallada por cliente</button>');
 
     navigation.querySelectorAll('button').forEach(button => button.addEventListener('click', () => mostrarSeccionVentasSiigo(button.dataset.siigoSection)));
     reportNavigation.querySelectorAll('button').forEach(button => button.addEventListener('click', () => mostrarInformeSiigo(button.dataset.siigoReport)));
@@ -2351,6 +2351,14 @@ function mostrarInformeSiigo(informe) {
         panel.querySelector('[data-exportar]').addEventListener('click', async () => { const f=panel.querySelector('form'); const r=await fetch('/api/contable/control-facturacion-periodo?'+parametros(f)+'&formato=xlsx',{credentials:'include'}); if(!r.ok){alert('No fue posible generar el Excel.');return;} const blob=await r.blob(); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='control_facturacion_periodo.xlsx'; a.click(); URL.revokeObjectURL(url); });
     }
     if (panels.control) panels.control.style.display = informe === 'control-facturacion' ? '' : 'none';
+    if (informe === 'cartera-detallada' && !panels.carteraDetallada) {
+        const panel = document.createElement('section'); panel.className = 'recent-section'; panel.style.marginTop = '16px';
+        panel.innerHTML = `<h3>Cartera detallada por cliente</h3><form><div class="form-row"><div class="form-group"><label>Fecha de corte</label><input name="fecha_corte" type="date" required value="${new Date().toISOString().slice(0,10)}"></div><div class="form-group" style="align-self:end"><button class="btn btn-primary">Generar informe</button> <button type="button" class="btn btn-secondary" data-exportar>Descargar Excel</button></div></div></form><div class="table-container" style="margin-top:16px"></div>`;
+        panels.consulta.insertAdjacentElement('afterend', panel); panels.carteraDetallada = panel;
+        const consultar = async exportar => { const f=panel.querySelector('form'), p=new URLSearchParams({informe:'cartera_detallada',fecha_corte:f.fecha_corte.value}); if(exportar){p.set('formato','xlsx'); const r=await fetch('/api/contable/cartera-dinamica?'+p,{credentials:'include'}); const b=await r.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='cartera_detallada.xlsx'; a.click(); return;} const r=await fetch('/api/contable/cartera-dinamica?'+p,{credentials:'include'}); const d=await r.json(), out=panel.querySelector('.table-container'); out.innerHTML=d.clientes?.length ? d.clientes.map(c=>`<h4>${c.cliente} (${c.cantidad_facturas}) - ${c.total_cliente}</h4><table class="data-table"><thead><tr><th>NIT</th><th>Cliente</th><th>Factura</th><th>Fecha factura</th><th>Valor</th><th>Días vencidos</th></tr></thead><tbody>${c.facturas.map(f=>`<tr><td>${c.identificacion}</td><td>${c.cliente}</td><td>${f.referencia}</td><td>${f.fecha_factura||''}</td><td>${f.saldo}</td><td>${f.dias_vencido}</td></tr>`).join('')}</tbody></table>`).join(''):'No hay facturas vencidas.'; };
+        panel.querySelector('form').addEventListener('submit', e=>{e.preventDefault(); consultar(false);}); panel.querySelector('[data-exportar]').addEventListener('click',()=>consultar(true));
+    }
+    if (panels.carteraDetallada) panels.carteraDetallada.style.display = informe === 'cartera-detallada' ? '' : 'none';
     panels.navigation.querySelectorAll('button').forEach(button => {
         button.className = button.dataset.siigoSection === 'informes' ? 'btn btn-primary' : 'btn btn-secondary';
     });

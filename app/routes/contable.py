@@ -2444,6 +2444,39 @@ def _excel_facturas_vencidas(clientes, fecha_corte, movimientos_sin_asignar=None
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
+def _excel_cartera_detallada(clientes, fecha_corte):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = 'Cartera detallada'
+    hoja.append(['NIT', 'Cliente', 'Factura', 'Fecha factura', 'Valor', 'Días vencidos'])
+    filas = []
+    for cliente in clientes:
+        for factura in cliente['facturas']:
+            filas.append([cliente['identificacion'], cliente['cliente'], factura['referencia'], factura['fecha_factura'], factura['saldo'], factura['dias_vencido']])
+    filas.sort(key=lambda f: (-(sum(1 for c in clientes if c['identificacion'] == f[0])), _normalizar(f[1]), f[2]))
+    for fila in filas:
+        hoja.append(fila)
+    hoja.append([])
+    hoja.append(['', 'TOTAL POR CLIENTE', '', '', '', ''])
+    for cliente in clientes:
+        hoja.append([cliente['identificacion'], cliente['cliente'], f"{cliente['cantidad_facturas']} facturas", '', cliente['total_cliente'], ''])
+    for celda in hoja[1]:
+        celda.font = Font(bold=True, color='FFFFFF')
+        celda.fill = PatternFill('solid', fgColor='245B45')
+    for columna, ancho in {'A': 18, 'B': 48, 'C': 18, 'D': 16, 'E': 18, 'F': 16}.items():
+        hoja.column_dimensions[columna].width = ancho
+    for fila in range(2, hoja.max_row + 1):
+        hoja.cell(fila, 5).number_format = '#,##0.00'
+    hoja.freeze_panes = 'A2'
+    hoja.auto_filter.ref = f'A1:F{len(filas) + 1}'
+    archivo = BytesIO()
+    libro.save(archivo)
+    archivo.seek(0)
+    return send_file(archivo, as_attachment=True, download_name=f'cartera_detallada_{fecha_corte.isoformat()}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
 @contable_bp.route('/cartera-dinamica', methods=['GET'])
 @login_required
 def cartera_dinamica():
@@ -2458,7 +2491,7 @@ def cartera_dinamica():
         desde = _fecha(request.args.get('desde')) if request.args.get('desde') else None
         hasta = _fecha(request.args.get('hasta')) if request.args.get('hasta') else None
         cliente = _texto(request.args.get('cliente'))
-        if request.args.get('informe') == 'vencidas':
+        if request.args.get('informe') in {'vencidas', 'cartera_detallada'}:
             desde = None
             hasta = None
         if _normalizar(cliente) in {'todos', 'todos los clientes'}:
@@ -2768,8 +2801,12 @@ def cartera_dinamica():
                 nit: next(iter(nombres)) if len(nombres) == 1 else 'Asignación por revisar'
                 for nit, nombres in vendedores_por_nit.items()
             }
-            estado_facturas = request.args.get('estado_facturas') or ('por_vencer' if request.args.get('solo_por_vencer') == '1' else 'todos')
+            estado_facturas = 'vencidos' if request.args.get('informe') == 'cartera_detallada' else (request.args.get('estado_facturas') or ('por_vencer' if request.args.get('solo_por_vencer') == '1' else 'todos'))
             clientes = _clientes_facturas_vencidas(cartera_por_cliente.values(), vendedores, estado_facturas)
+            if request.args.get('informe') == 'cartera_detallada':
+                if request.args.get('formato') == 'xlsx':
+                    return _excel_cartera_detallada(clientes, fecha_corte)
+                return jsonify({'fecha_corte': fecha_corte.isoformat(), 'clientes': [dict(cliente, total_cliente=float(cliente['total_cliente']), total_vencido=float(cliente['total_vencido']), facturas=serializar(cliente['facturas'])) for cliente in clientes]})
             tasas_mora_faltantes = sorted({periodo for cliente in clientes for factura in cliente['facturas'] for periodo in factura.get('tasas_mora_faltantes', [])})
             agrupaciones = _clientes_agrupados_por_responsable(clientes_maestro_informe)
             claves = {_nit_cartera(c['identificacion']) for c in clientes}
