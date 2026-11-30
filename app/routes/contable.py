@@ -140,6 +140,8 @@ def _normalizar(value):
 
 def _nombre_control_facturacion(value):
     texto = _normalizar(value)
+    # Primero se separan los puntos de abreviaturas como A.S.A.S. / S.A.S.
+    texto = re.sub(r'[.,/\\-]+', ' ', texto)
     # Las razones sociales pueden llegar como SAS, S.A.S., A S.A.S., LTDA, etc.
     # Se quita el sufijo jurídico para comparar el nombre comercial real.
     texto = re.sub(r'(?:a\s*)?s\s*a\s*s\s*$', '', texto)
