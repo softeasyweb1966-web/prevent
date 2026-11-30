@@ -2788,7 +2788,7 @@ def cartera_dinamica():
         for registro_cliente in cartera_por_cliente.values():
             registro_cliente['vendedor'] = vendedores_maestro.get(identificacion(registro_cliente['identificacion']), 'Sin asignar')
 
-        if request.args.get('informe') == 'vencidas':
+        if request.args.get('informe') in {'vencidas', 'cartera_detallada'}:
             vendedores_por_nit = {}
             for cliente_maestro in clientes_maestro_informe:
                 clave = _nit_cartera(cliente_maestro.nit)
