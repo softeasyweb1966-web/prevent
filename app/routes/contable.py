@@ -2450,27 +2450,31 @@ def _excel_cartera_detallada(clientes, fecha_corte):
     libro = Workbook()
     hoja = libro.active
     hoja.title = 'Cartera detallada'
-    hoja.append(['NIT', 'Cliente', 'Cantidad facturas cliente', 'Total cartera cliente', 'Factura', 'Fecha factura', 'Valor pendiente', 'Días vencidos'])
-    filas = []
+    hoja.append(['NIT', 'Cliente', 'Factura', 'Fecha factura', 'Valor pendiente', 'Días vencidos'])
+    grupos = []
     for cliente in clientes:
         facturas = [factura for factura in cliente['facturas'] if Decimal(str(factura.get('saldo', 0))) > 0]
         cantidad_cliente = len(facturas)
         total_cliente = sum((Decimal(str(factura.get('saldo', 0))) for factura in facturas), Decimal('0'))
+        grupos.append((cliente, facturas, cantidad_cliente, total_cliente))
+    grupos.sort(key=lambda grupo: (-grupo[2], _normalizar(grupo[0]['cliente']), grupo[0]['identificacion']))
+    filas_detalle = 0
+    for cliente, facturas, cantidad_cliente, total_cliente in grupos:
         for factura in facturas:
-            filas.append([cliente['identificacion'], cliente['cliente'], cantidad_cliente, total_cliente, factura['referencia'], factura['fecha_factura'], Decimal(str(factura['saldo'])), factura['dias_vencido']])
-    filas.sort(key=lambda f: (-f[2], _normalizar(f[1]), f[4]))
-    for fila in filas:
-        hoja.append(fila)
+            hoja.append([cliente['identificacion'], cliente['cliente'], factura['referencia'], factura['fecha_factura'], Decimal(str(factura['saldo'])), factura['dias_vencido']])
+            filas_detalle += 1
+        hoja.append(['', f"TOTAL {cliente['cliente']}", f'{cantidad_cliente} facturas vencidas', '', total_cliente, ''])
+        hoja.append(['', '', f'Valor total facturas vencidas', '', total_cliente, ''])
+        hoja.append([])
     for celda in hoja[1]:
         celda.font = Font(bold=True, color='FFFFFF')
         celda.fill = PatternFill('solid', fgColor='245B45')
-    for columna, ancho in {'A': 18, 'B': 48, 'C': 24, 'D': 22, 'E': 18, 'F': 16, 'G': 18, 'H': 16}.items():
+    for columna, ancho in {'A': 18, 'B': 48, 'C': 22, 'D': 16, 'E': 18, 'F': 16}.items():
         hoja.column_dimensions[columna].width = ancho
     for fila in range(2, hoja.max_row + 1):
-        hoja.cell(fila, 4).number_format = '#,##0.00'
-        hoja.cell(fila, 7).number_format = '#,##0.00'
+        hoja.cell(fila, 5).number_format = '#,##0.00'
     hoja.freeze_panes = 'A2'
-    hoja.auto_filter.ref = f'A1:H{len(filas) + 1}'
+    hoja.auto_filter.ref = f'A1:F{hoja.max_row}'
     archivo = BytesIO()
     libro.save(archivo)
     archivo.seek(0)
