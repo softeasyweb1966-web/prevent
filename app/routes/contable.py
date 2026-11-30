@@ -835,12 +835,14 @@ def control_facturacion_periodo():
         for factura in facturas:
             movimientos = factura.movimientos
             movimiento = next((m for m in movimientos if m.identificacion), movimientos[0] if movimientos else None)
-            nit = identificacion(movimiento.identificacion) if movimiento and movimiento.identificacion else ''
+            nits_factura = {identificacion(m.identificacion) for m in movimientos if m.identificacion and identificacion(m.identificacion)}
+            nombres_factura = {_nombre_control_facturacion(m.nombre_tercero) for m in movimientos if m.nombre_tercero and _nombre_control_facturacion(m.nombre_tercero)}
+            nit = identificacion(movimiento.identificacion) if movimiento and movimiento.identificacion else (next(iter(nits_factura), '') if nits_factura else '')
             nombre = _nombre_control_facturacion(movimiento.nombre_tercero if movimiento else '')
-            candidatos = por_nit.get(nit, []) if nit else []
+            candidatos = [item for clave in nits_factura for item in por_nit.get(clave, [])]
             metodo = 'NIT' if candidatos else ''
             if not candidatos:
-                candidatos = por_nombre.get(nombre, []) if nombre else []
+                candidatos = [item for clave in nombres_factura for item in por_nombre.get(clave, [])]
                 metodo = 'NOMBRE' if candidatos else ''
             valor = sum((m.debito or 0) - (m.credito or 0) for m in movimientos if m.codigo_contable == '13050501')
             referencia_factura = f'FV-{factura.codigo_comprobante}-{factura.numero_comprobante}'
