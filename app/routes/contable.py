@@ -818,7 +818,6 @@ def control_facturacion_periodo():
         ).options(selectinload(SiigoComprobante.movimientos)).all()
         notas_credito = SiigoComprobante.query.filter(
             SiigoComprobante.tipo_documento == 'NC',
-            SiigoComprobante.fecha_elaboracion >= inicio_facturas,
         ).options(selectinload(SiigoComprobante.movimientos)).all()
         nc_por_factura = {}
         for nota in notas_credito:
@@ -828,7 +827,6 @@ def control_facturacion_periodo():
                     nc_por_factura[referencia_nc] = nc_por_factura.get(referencia_nc, Decimal('0')) + (movimiento_nc.credito or 0) - (movimiento_nc.debito or 0)
         notas_debito = SiigoComprobante.query.filter(
             SiigoComprobante.tipo_documento.in_(['ND', 'DF']),
-            SiigoComprobante.fecha_elaboracion >= inicio_facturas,
         ).options(selectinload(SiigoComprobante.movimientos)).all()
         nd_por_factura = {}
         for nota in notas_debito:
