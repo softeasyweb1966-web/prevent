@@ -2450,31 +2450,28 @@ def _excel_cartera_detallada(clientes, fecha_corte):
     libro = Workbook()
     hoja = libro.active
     hoja.title = 'Cartera detallada'
-    hoja.append(['NIT', 'Cliente', 'Factura', 'Fecha factura', 'Valor', 'Días vencidos'])
+    hoja.append(['NIT', 'Cliente', 'Cantidad facturas cliente', 'Total cartera cliente', 'Factura', 'Fecha factura', 'Valor pendiente', 'Días vencidos'])
     filas = []
     for cliente in clientes:
         for factura in cliente['facturas']:
-            filas.append([cliente['identificacion'], cliente['cliente'], factura['referencia'], factura['fecha_factura'], factura['saldo'], factura['dias_vencido']])
-    filas.sort(key=lambda f: (-(sum(1 for c in clientes if c['identificacion'] == f[0])), _normalizar(f[1]), f[2]))
+            filas.append([cliente['identificacion'], cliente['cliente'], cliente['cantidad_facturas'], cliente['total_cliente'], factura['referencia'], factura['fecha_factura'], factura['saldo'], factura['dias_vencido']])
+    filas.sort(key=lambda f: (-f[2], _normalizar(f[1]), f[4]))
     for fila in filas:
         hoja.append(fila)
-    hoja.append([])
-    hoja.append(['', 'TOTAL POR CLIENTE', '', '', '', ''])
-    for cliente in clientes:
-        hoja.append([cliente['identificacion'], cliente['cliente'], f"{cliente['cantidad_facturas']} facturas", '', cliente['total_cliente'], ''])
     for celda in hoja[1]:
         celda.font = Font(bold=True, color='FFFFFF')
         celda.fill = PatternFill('solid', fgColor='245B45')
-    for columna, ancho in {'A': 18, 'B': 48, 'C': 18, 'D': 16, 'E': 18, 'F': 16}.items():
+    for columna, ancho in {'A': 18, 'B': 48, 'C': 24, 'D': 22, 'E': 18, 'F': 16, 'G': 18, 'H': 16}.items():
         hoja.column_dimensions[columna].width = ancho
     for fila in range(2, hoja.max_row + 1):
-        hoja.cell(fila, 5).number_format = '#,##0.00'
+        hoja.cell(fila, 4).number_format = '#,##0.00'
+        hoja.cell(fila, 7).number_format = '#,##0.00'
     hoja.freeze_panes = 'A2'
-    hoja.auto_filter.ref = f'A1:F{len(filas) + 1}'
+    hoja.auto_filter.ref = f'A1:H{len(filas) + 1}'
     archivo = BytesIO()
     libro.save(archivo)
     archivo.seek(0)
-    return send_file(archivo, as_attachment=True, download_name=f'cartera_detallada_{fecha_corte.isoformat()}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return send_file(archivo, as_attachment=True, download_name=f'cartera_detallada_por_cliente_{fecha_corte.isoformat()}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 @contable_bp.route('/cartera-dinamica', methods=['GET'])
