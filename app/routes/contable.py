@@ -122,7 +122,7 @@ def filtros_clientes():
                    contactos=[{'id': pk, 'nombre': nombre, 'vendedor_id': vendedor_id} for pk, nombre, vendedor_id in contactos])
 
 
-TIPOS_COMPROBANTE_PERMITIDOS = {'FV', 'RC', 'NC', 'ND', 'AC'}
+TIPOS_COMPROBANTE_PERMITIDOS = {'FV', 'RC', 'NC', 'ND', 'DF', 'AC'}
 CLASIFICACIONES_REPORTE_VENTAS = {'INGRESO', 'NOTA_CREDITO', 'IVA_GENERADO'}
 REFERENCIA_FACTURA_RE = re.compile(r'\b(FV-\d+-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b', re.IGNORECASE)
 APLICACIONES_CARTERA = {'RC': 'recaudado', 'AC': 'ajustes_ac', 'NC': 'notas_credito', 'ND': 'notas_debito'}
@@ -827,7 +827,7 @@ def control_facturacion_periodo():
                 if referencia_nc and movimiento_nc.codigo_contable == '13050501':
                     nc_por_factura[referencia_nc] = nc_por_factura.get(referencia_nc, Decimal('0')) + (movimiento_nc.credito or 0) - (movimiento_nc.debito or 0)
         notas_debito = SiigoComprobante.query.filter(
-            SiigoComprobante.tipo_documento == 'ND',
+            SiigoComprobante.tipo_documento.in_(['ND', 'DF']),
             SiigoComprobante.fecha_elaboracion >= inicio_facturas,
         ).options(selectinload(SiigoComprobante.movimientos)).all()
         nd_por_factura = {}
@@ -888,8 +888,19 @@ def control_facturacion_periodo():
             filas.sort(key=lambda f: (orden.get(f.get('estado'), 99), f.get('empresa') or '', f.get('factura') or ''))
             encabezados = ['Estado', 'NIT', 'Empresa', 'Valor prefactura', 'Factura', 'Fecha factura', 'Valor factura', 'Diferencia', 'Método']
             encabezados = encabezados[:7] + ['Notas credito', 'Notas debito'] + encabezados[7:]
+            filas.sort(key=lambda f: (_normalizar(f.get('empresa')), f.get('factura') or ''))
             filas_excel = [[f.get('estado'), f.get('nit'), f.get('empresa'), f.get('valor_sabana'), f.get('factura'), f.get('fecha_factura'), f.get('valor_factura'), f.get('notas_credito', 0), f.get('notas_debito', 0), f.get('diferencia'), f.get('metodo')] for f in filas]
-            return _workbook_response('control_facturacion_periodo.xlsx', [('Control facturacion', encabezados, filas_excel)])
+            def fila_excel(f):
+                return [f.get('estado'), f.get('nit'), f.get('empresa'), f.get('valor_sabana'), f.get('factura'), f.get('fecha_factura'), f.get('valor_factura'), f.get('notas_credito', 0), f.get('notas_debito', 0), f.get('diferencia'), f.get('metodo')]
+            cruces = sorted((f for f in filas if f.get('estado') in {'FACTURADO', 'DIFERENCIA_VALOR'}), key=lambda f: _normalizar(f.get('empresa')))
+            sin_facturar = sorted((f for f in filas if f.get('estado') == 'SABANA_SIN_FACTURAR'), key=lambda f: _normalizar(f.get('empresa')))
+            facturadas_sin_prefactura = sorted((f for f in filas if f.get('estado') == 'FACTURADO_SIN_SABANA'), key=lambda f: _normalizar(f.get('empresa')))
+            hojas = [
+                ('Cruces', encabezados, [fila_excel(f) for f in cruces]),
+                ('Sin facturar', encabezados, [fila_excel(f) for f in sin_facturar]),
+                ('Facturada sin prefactura', encabezados, [fila_excel(f) for f in facturadas_sin_prefactura]),
+            ]
+            return _workbook_response('control_facturacion_periodo.xlsx', hojas)
         return jsonify(respuesta)
     except (ValueError, PermissionError) as exc:
         return jsonify({'error': str(exc)}), 400 if isinstance(exc, ValueError) else 403
