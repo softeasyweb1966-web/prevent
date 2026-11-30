@@ -139,7 +139,12 @@ def _normalizar(value):
 
 
 def _nombre_control_facturacion(value):
-    return re.sub(r'[^a-z0-9]', '', _normalizar(value))
+    texto = _normalizar(value)
+    # Las razones sociales pueden llegar como SAS, S.A.S., A S.A.S., LTDA, etc.
+    # Se quita el sufijo jurídico para comparar el nombre comercial real.
+    texto = re.sub(r'(?:a\s*)?s\s*a\s*s\s*$', '', texto)
+    texto = re.sub(r'(?:l\s*t\s*d\s*a|e\s*u|s\s*a)\s*$', '', texto)
+    return re.sub(r'[^a-z0-9]', '', texto)
 
 
 def _normalizar_encabezado(value):
@@ -854,7 +859,7 @@ def control_facturacion_periodo():
                 item['facturas'].append((factura, valor_neto, valor_nc, metodo))
                 usadas.add(item['sabana'].id)
             else:
-                filas.append({'estado': 'FACTURADO_SIN_SABANA', 'nit': nit, 'empresa': movimiento.nombre_tercero if movimiento else '', 'valor_sabana': 0, 'valor_factura': float(valor), 'diferencia': None, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': ''})
+                filas.append({'estado': 'FACTURADO_SIN_SABANA', 'nit': nit, 'empresa': movimiento.nombre_tercero if movimiento else '', 'valor_sabana': 0, 'valor_factura': float(valor_neto), 'notas_credito': float(valor_nc), 'diferencia': None, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': ''})
         todos_items = {id(item['sabana']): item for items in list(por_nit.values()) + list(por_nombre.values()) for item in items}
         for item in todos_items.values():
             sabana = item['sabana']
