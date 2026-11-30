@@ -14,6 +14,7 @@ from flask import jsonify, request, send_file, current_app
 from flask_login import current_user, login_required
 from markupsafe import escape
 from sqlalchemy import func, or_
+from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.utils import secure_filename
 from openpyxl import load_workbook
@@ -796,7 +797,7 @@ def control_facturacion_periodo():
             SiigoComprobante.tipo_documento == 'FV',
             SiigoComprobante.codigo_comprobante == '2',
             SiigoComprobante.fecha_elaboracion >= inicio_facturas,
-        ).all()
+        ).options(joinedload(SiigoComprobante.movimientos)).all()
         por_nit = {}
         por_nombre = {}
         for sabana in sabanas:
@@ -837,7 +838,12 @@ def control_facturacion_periodo():
                     diferencia = float(sabana.valor_total or 0) - float(valor)
                     estado = 'FACTURADO' if abs(diferencia) <= float(request.args.get('tolerancia') or 1) else 'DIFERENCIA_VALOR'
                     filas.append({'estado': estado, 'nit': item['nit'], 'empresa': sabana.nombre_empresa, 'valor_sabana': float(sabana.valor_total or 0), 'valor_factura': float(valor), 'diferencia': diferencia, 'factura': f'FV-2-{factura.numero_comprobante}', 'fecha_factura': factura.fecha_elaboracion.isoformat(), 'metodo': metodo})
-        return jsonify({'fecha_desde': desde.isoformat(), 'fecha_hasta': hasta.isoformat(), 'inicio_facturas': inicio_facturas.isoformat(), 'tolerancia': float(request.args.get('tolerancia') or 1), 'filas': filas, 'totales': {'sabanas': len(sabanas), 'facturas': len(facturas)}})
+        respuesta = {'fecha_desde': desde.isoformat(), 'fecha_hasta': hasta.isoformat(), 'inicio_facturas': inicio_facturas.isoformat(), 'tolerancia': float(request.args.get('tolerancia') or 1), 'filas': filas, 'totales': {'sabanas': len(sabanas), 'facturas': len(facturas)}}
+        if request.args.get('formato') == 'xlsx':
+            encabezados = ['Estado', 'NIT', 'Empresa', 'Valor prefactura', 'Factura', 'Fecha factura', 'Valor factura', 'Diferencia', 'Método']
+            filas_excel = [[f.get('estado'), f.get('nit'), f.get('empresa'), f.get('valor_sabana'), f.get('factura'), f.get('fecha_factura'), f.get('valor_factura'), f.get('diferencia'), f.get('metodo')] for f in filas]
+            return _workbook_response('control_facturacion_periodo.xlsx', [('Control facturacion', encabezados, filas_excel)])
+        return jsonify(respuesta)
     except (ValueError, PermissionError) as exc:
         return jsonify({'error': str(exc)}), 400 if isinstance(exc, ValueError) else 403
 
