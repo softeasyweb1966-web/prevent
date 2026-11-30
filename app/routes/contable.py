@@ -2453,8 +2453,11 @@ def _excel_cartera_detallada(clientes, fecha_corte):
     hoja.append(['NIT', 'Cliente', 'Cantidad facturas cliente', 'Total cartera cliente', 'Factura', 'Fecha factura', 'Valor pendiente', 'Días vencidos'])
     filas = []
     for cliente in clientes:
-        for factura in cliente['facturas']:
-            filas.append([cliente['identificacion'], cliente['cliente'], cliente['cantidad_facturas'], cliente['total_cliente'], factura['referencia'], factura['fecha_factura'], factura['saldo'], factura['dias_vencido']])
+        facturas = [factura for factura in cliente['facturas'] if Decimal(str(factura.get('saldo', 0))) > 0]
+        cantidad_cliente = len(facturas)
+        total_cliente = sum((Decimal(str(factura.get('saldo', 0))) for factura in facturas), Decimal('0'))
+        for factura in facturas:
+            filas.append([cliente['identificacion'], cliente['cliente'], cantidad_cliente, total_cliente, factura['referencia'], factura['fecha_factura'], Decimal(str(factura['saldo'])), factura['dias_vencido']])
     filas.sort(key=lambda f: (-f[2], _normalizar(f[1]), f[4]))
     for fila in filas:
         hoja.append(fila)
