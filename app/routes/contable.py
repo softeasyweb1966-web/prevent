@@ -796,8 +796,8 @@ def control_facturacion_periodo():
         inicio_facturas = hasta + timedelta(days=1)
 
         sabanas = PrefacturaComercial.query.filter(
-            PrefacturaComercial.fecha_desde <= datetime.combine(hasta, datetime.max.time()),
-            PrefacturaComercial.fecha_hasta >= datetime.combine(desde, datetime.min.time()),
+            func.date(PrefacturaComercial.fecha_desde) == desde,
+            func.date(PrefacturaComercial.fecha_hasta) == hasta,
             PrefacturaComercial.origen == 'ATENCIONES',
         ).all()
         # Una sola prefactura vigente por NIT: la última actualización es la válida.
