@@ -799,6 +799,7 @@ def control_facturacion_periodo():
             func.date(PrefacturaComercial.fecha_desde) == desde,
             func.date(PrefacturaComercial.fecha_hasta) == hasta,
             PrefacturaComercial.origen == 'ATENCIONES',
+            PrefacturaComercial.forma_pago.in_(['CREDITO', 'MIXTO']),
         ).all()
         # Una sola prefactura vigente por NIT: la última actualización es la válida.
         sabanas_por_nit = {}
